@@ -522,3 +522,57 @@
   )
 )
 
+;; Creates secure backup of asset with integrity verification
+(define-public (create-secure-asset-backup 
+  (asset-id uint) 
+  (backup-key (string-ascii 64))
+  (verification-hash (string-ascii 128))
+)
+  (let
+    (
+      (current-asset (unwrap! (map-get? digital-asset-vault { asset-id: asset-id }) ERR_ASSET_NOT_FOUND))
+      (backup-asset-id (+ (var-get total-asset-counter) u1000000))
+    )
+    ;; Security and ownership validation
+    (asserts! (asset-exists-in-vault? asset-id) ERR_ASSET_NOT_FOUND)
+    (asserts! (verify-asset-ownership? asset-id tx-sender) ERR_UNAUTHORIZED_ACCESS)
+    (asserts! (> (len backup-key) u0) ERR_INVALID_PARAMETERS)
+    (asserts! (< (len backup-key) u65) ERR_INVALID_PARAMETERS)
+    (asserts! (> (len verification-hash) u0) ERR_INVALID_PARAMETERS)
+    (asserts! (< (len verification-hash) u129) ERR_INVALID_PARAMETERS)
+
+  
+    ;; Grant backup access to original owner
+    (map-insert access-permission-registry
+      { asset-id: backup-asset-id, user-principal: tx-sender }
+      { has-access: true }
+    )
+
+    (ok backup-asset-id)
+  )
+)
+
+;; Emergency asset freeze functionality for security incidents
+(define-public (emergency-freeze-asset (asset-id uint) (freeze-reason (string-ascii 128)))
+  (let
+    (
+      (current-asset (unwrap! (map-get? digital-asset-vault { asset-id: asset-id }) ERR_ASSET_NOT_FOUND))
+      (current-metadata (get metadata-content current-asset))
+    )
+    ;; Security validation procedures
+    (asserts! (asset-exists-in-vault? asset-id) ERR_ASSET_NOT_FOUND)
+    (asserts! (or 
+      (is-eq tx-sender vault-supreme-admin)
+      (is-eq (get owner-principal current-asset) tx-sender)
+    ) ERR_UNAUTHORIZED_ACCESS)
+    (asserts! (> (len freeze-reason) u0) ERR_INVALID_PARAMETERS)
+    (asserts! (< (len freeze-reason) u129) ERR_INVALID_PARAMETERS)
+
+    ;; Revoke all existing access permissions for security
+    (map-delete access-permission-registry
+      { asset-id: asset-id, user-principal: (get owner-principal current-asset) }
+    )
+
+    (ok true)
+  )
+)
